@@ -19,7 +19,7 @@ export class AsyncCompiler extends CompilerBase {
     public compile(): Promise<types.AsyncRenderDelegate> {
         return new Promise<types.AsyncRenderDelegate>((resolve, reject) => {
             this.layoutResolver
-                .resolveAsync(this.template, this.loadTemplateMetaData)
+                .resolveAsync(this.template, this.loadTemplateMetaData, this.options.templateFilename)
                 .then(tmpl => {
                     this.template = tmpl;
 
@@ -69,7 +69,7 @@ export class AsyncCompiler extends CompilerBase {
         return new Promise<string>((resolve, reject) => {
             this.loader.loadAsync(partialName, this.loadTemplateMetaData)
                 .then(template => {
-                    this.clone(template)
+                    this.clone(template, partialName)
                         .compile()
                         .then(compiler => {
                             compiler.call(this, includeData)
@@ -82,6 +82,5 @@ export class AsyncCompiler extends CompilerBase {
         });
     }
 
-    private clone = (template: string): AsyncCompiler => new AsyncCompiler(this.service, this.loadTemplateMetaData, template, this.options, this.loader, this.logger);
+    private clone = (template: string, templateFilename: string): AsyncCompiler => new AsyncCompiler(this.service, this.loadTemplateMetaData, template, { ...this.options, templateFilename }, this.loader, this.logger);
 }
-

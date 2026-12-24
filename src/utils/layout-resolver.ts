@@ -42,7 +42,7 @@ const Tags = Object.freeze({
 });
 
 const Messages = Object.freeze({
-    circularLayout: 'Circular layout reference. A partial page cannot use itself as its layout.',
+    circularLayout: 'Circular layout reference',
     missingPartialLayoutAttr: `Missing the required attribute "${Tags.partialTagLayoutAttr}" on the ${Tags.partialTagName} tag.`,
     missingRenderBodyTag: `Missing required tag => <${Tags.layoutRenderBodyTagName}/>`,
 });
@@ -80,8 +80,22 @@ export class LayoutResolver {
         return info;
     }
 
-    private getLayoutInfo(layoutName: string, loaderModel: types.PlainObject): TLayoutInfo {
-        let template = this.loader.load(layoutName, loaderModel);
+    private startChain(filename?: string): Map<string, string> {
+        const chain = new Map<string, string>();
+        if (filename) this.visit(chain, filename);
+        return chain;
+    }
+
+    private visit(chain: Map<string, string>, name: string): void {
+        const key = name.trim().toLowerCase();
+        if (chain.has(key)) {
+            const path = [...chain.values(), name.trim()].join(' -> ');
+            throw new Error(`${Messages.circularLayout}: ${path}`);
+        }
+        chain.set(key, name.trim());
+    }
+
+    private parseLayout(template: string): TLayoutInfo {
         let info: TLayoutInfo = { documnt: htmlParser.parse(template), body: null, sections: {} };
 
         info.body = info.documnt.querySelector(Tags.layoutRenderBodyTagName);
@@ -94,48 +108,25 @@ export class LayoutResolver {
                     info.sections[name!] = el;
             });
 
-        let page = this.getPageInfo(template);
-        if (page.isPartialPage) {
-            if (page.layoutName.trim().toLowerCase() == layoutName.trim().toLowerCase())
-                throw new Error(Messages.circularLayout);
-            info.parent = this.getLayoutInfo(page.layoutName, loaderModel);
-        }
         return info;
     }
 
-    private getLayoutInfoAsync(layoutName: string, loaderModel: types.PlainObject): Promise<TLayoutInfo> {
-        return new Promise<TLayoutInfo>((resolve, reject) => {
-            this.loader.loadAsync(layoutName, loaderModel)
-                .then(template => {
-                    let info: TLayoutInfo = { documnt: htmlParser.parse(template), body: null, sections: {} };
+    private getLayoutInfo(name: string, metadata: types.PlainObject, chain: Map<string, string>): TLayoutInfo {
+        this.visit(chain, name);
+        const template = this.loader.load(name, metadata);
+        const page = this.getPageInfo(template);
+        const info = this.parseLayout(template);
+        if (page.isPartialPage) info.parent = this.getLayoutInfo(page.layoutName, metadata, chain);
+        return info;
+    }
 
-                    info.body = info.documnt.querySelector(Tags.layoutRenderBodyTagName);
-                    if (!info.body) return reject(new Error(Messages.missingRenderBodyTag));
-
-                    info.documnt.querySelectorAll(Tags.layoutRenderSectionTagName)
-                        .forEach(el => {
-                            let name = el.getAttribute(Tags.layoutRenderSectionNameAttr);
-                            if (!MiscHelper.isEmptyString(name))
-                                info.sections[name!] = el;
-                        });
-
-                    let page = this.getPageInfo(template);
-                    if (page.isPartialPage) {
-                        if (page.layoutName.trim().toLowerCase() == layoutName.trim().toLowerCase())
-                            reject(new Error(Messages.circularLayout));
-                        else
-                            this.getLayoutInfoAsync(page.layoutName, loaderModel)
-                                .then(parent => {
-                                    info.parent = parent;
-                                    resolve(info);
-                                })
-                                .catch(reject);
-                    }
-                    else
-                        resolve(info);
-                })
-                .catch(reject);
-        });
+    private async getLayoutInfoAsync(name: string, metadata: types.PlainObject, chain: Map<string, string>): Promise<TLayoutInfo> {
+        this.visit(chain, name);
+        const template = await this.loader.loadAsync(name, metadata);
+        const page = this.getPageInfo(template);
+        const info = this.parseLayout(template);
+        if (page.isPartialPage) info.parent = await this.getLayoutInfoAsync(page.layoutName, metadata, chain);
+        return info;
     }
 
     private merge2(page: TPageInfo, layout: TLayoutInfo, codes: string[]): string {
@@ -163,17 +154,17 @@ export class LayoutResolver {
         return `${codes.join('\r\n').trim()}\r\n${finalMarkup}`.trim();
     }
 
-    public resolve(template: string, loaderModel: types.PlainObject): string {
+    public resolve(template: string, loaderModel: types.PlainObject, filename?: string): string {
         let page = this.getPageInfo(template);
         return page.isPartialPage
-            ? this.merge(page, this.getLayoutInfo(page.layoutName, loaderModel))
+            ? this.merge(page, this.getLayoutInfo(page.layoutName, loaderModel, this.startChain(filename)))
             : template;
     }
 
-    public resolveAsync(template: string, loaderModel: types.PlainObject): Promise<string> {
+    public resolveAsync(template: string, loaderModel: types.PlainObject, filename?: string): Promise<string> {
         let page = this.getPageInfo(template);
         return page.isPartialPage
-            ? this.getLayoutInfoAsync(page.layoutName, loaderModel).then(layout => this.merge(page, layout))
+            ? this.getLayoutInfoAsync(page.layoutName, loaderModel, this.startChain(filename)).then(layout => this.merge(page, layout))
             : Promise.resolve(template);
     }
 }

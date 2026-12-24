@@ -18,7 +18,7 @@ export class SyncCompiler extends CompilerBase {
     }
 
     public compile(): types.SyncRenderDelegate {
-        this.template = this.layoutResolver.resolve(this.template, this.loadTemplateMetaData);
+        this.template = this.layoutResolver.resolve(this.template, this.loadTemplateMetaData, this.options.templateFilename);
 
         let func = (function (self: SyncCompiler, viewModel?: types.PlainObject): string {
             let fn = self.getDelegate();
@@ -55,10 +55,10 @@ export class SyncCompiler extends CompilerBase {
 
     private include(partialName: string, includeData?: types.PlainObject): string {
         let template = this.loader.load(partialName, this.loadTemplateMetaData);
-        return this.clone(template)
+        return this.clone(template, partialName)
             .compile()
             .call(this, includeData);
     }
 
-    private clone = (template: string): SyncCompiler => new SyncCompiler(this.service, this.loadTemplateMetaData, template, this.options, this.loader, this.logger);
+    private clone = (template: string, templateFilename: string): SyncCompiler => new SyncCompiler(this.service, this.loadTemplateMetaData, template, { ...this.options, templateFilename }, this.loader, this.logger);
 }
