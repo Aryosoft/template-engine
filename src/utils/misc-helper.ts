@@ -29,7 +29,7 @@ export const MiscHelper: {
     },
     isJavaScriptIdentifier: (input: string): boolean => /^[a-zA-Z_$][0-9a-zA-Z_$]*$/.test(input),
     escapeRegExpChars: (input: string): string => MiscHelper.isEmptyString(input) ? '' : input.replace(/[|\\{}()[\]^$+*?.]/g, '\\$&'),
-    escapeXML: (markup?: string) => MiscHelper.isEmptyString(markup) ? '' : markup!.toString().replace(/[&<>'"]/g, encodeChar),
+    escapeXML: (markup?: string) => String(markup ?? '').replace(/[&<>'"]/g, encodeChar),
 });
 
 const _ENCODE_HTML_RULES: { [key: string]: string } = Object.freeze({
@@ -40,4 +40,3 @@ const _ENCODE_HTML_RULES: { [key: string]: string } = Object.freeze({
     "'": '&#39;'
 })
     , encodeChar = (c: string): string => _ENCODE_HTML_RULES[c] || c;
-

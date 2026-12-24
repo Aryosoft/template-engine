@@ -60,5 +60,5 @@ export class SyncCompiler extends CompilerBase {
             .call(this, includeData);
     }
 
-    private clone = (template: string): SyncCompiler => new SyncCompiler(this.loadTemplateMetaData, this.service, template, this.options, this.loader, this.logger);
+    private clone = (template: string): SyncCompiler => new SyncCompiler(this.service, this.loadTemplateMetaData, template, this.options, this.loader, this.logger);
 }

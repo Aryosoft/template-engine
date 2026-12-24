@@ -1,50 +1,72 @@
-import { ArgumentNullException, SyncRenderDelegate, AsyncRenderDelegate } from '../types';
-import { MiscHelper } from './misc-helper';
+import { CompileModel, SyncRenderDelegate, AsyncRenderDelegate } from '../types';
+
+type Entry<T> = {
+    value: T;
+    template: string;
+    isFile: boolean;
+    service: CompileModel['renderService'];
+    metadata: CompileModel['templateLoadingMetaData'];
+    expires: number;
+};
 
 class MemoryCache<T> {
-    constructor() {
-        setInterval(this.flush.bind(this), 20_000);
+    private readonly items = new Map<string, Entry<T>>();
+    private cleanup?: NodeJS.Timeout;
+
+    put(model: CompileModel, value: T): void {
+        if (!model.cache) return;
+        const { key, duration } = model.cache;
+        this.items.set(key, {
+            value,
+            template: model.template.template,
+            isFile: Boolean(model.template.isFile),
+            service: model.renderService,
+            metadata: model.templateLoadingMetaData,
+            expires: duration < 1 ? Infinity : Date.now() + duration * 1000
+        });
+        if (duration >= 1 && !this.cleanup) {
+            this.cleanup = setInterval(() => this.flush(), 20_000).unref();
+        }
     }
 
-    private items: { [key: string]: { expireTime: number, val: T } } = {};
-
-    put(info: { key: string, duration: number }, value: T): void {
-        if (MiscHelper.isEmptyString(info?.key)) throw new ArgumentNullException('info.key');
-
-        //if lifetime is less than 1, the value alive for always and never expires.
-        delete this.items[info.key];
-        this.items[info.key] = {
-            expireTime: info.duration < 1 ? 0 : Date.now() + (info.duration * 1_000),
-            val: value
-        };
-    }
-
-    get(key: string): T | null {
-        let item = this.items[key];
-
-        if (item && item.expireTime > 0 && item.expireTime < Date.now())
-            delete this.items[key];
-
-        return item?.val;
+    get(model: CompileModel): T | undefined {
+        if (!model.cache) return;
+        const item = this.items.get(model.cache.key);
+        if (!item) return;
+        if (item.expires <= Date.now()) {
+            this.purge(model.cache.key);
+            return;
+        }
+        // A renderer closes over the service and loader metadata supplied at compilation.
+        if (item.template === model.template.template && item.isFile === Boolean(model.template.isFile)
+            && item.service === model.renderService && item.metadata === model.templateLoadingMetaData) {
+            return item.value;
+        }
     }
 
     purge(key: string): void {
-        if (MiscHelper.isEmptyString(key)) return;
-        delete this.items[key];
+        this.items.delete(key);
+        if (!this.items.size) this.stopCleanup();
     }
 
     purgeAll(): void {
-        Object.keys(this.items)
-            .forEach(key => delete this.items[key]);
+        this.items.clear();
+        this.stopCleanup();
     }
 
-    /**Removes all expired items from the cache. */
-    flush(): void {
-        let now = Date.now();
+    private stopCleanup(): void {
+        clearInterval(this.cleanup);
+        this.cleanup = undefined;
+    }
 
-        Object.keys(this.items)
-            .filter(key => this.items[key].expireTime > 0 && this.items[key].expireTime < now)
-            .forEach(key => delete this.items[key]);
+    private flush(): void {
+        const now = Date.now();
+        let pending = false;
+        for (const [key, item] of this.items) {
+            if (item.expires <= now) this.items.delete(key);
+            else if (item.expires !== Infinity) pending = true;
+        }
+        if (!pending) this.stopCleanup();
     }
 }
 

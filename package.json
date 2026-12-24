@@ -11,7 +11,8 @@
     "url": "https://github.com/Aryosoft/template-engine"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.js"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",
